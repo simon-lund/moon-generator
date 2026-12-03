@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moon generator</title>
+<style>
+	:root {
+		--night: #1b1916; --raised: #262420; --line: #34312b; --paper: #f2efe7; --dim: #bdb6a8; --ink: #24231d; --moon: #ffd84d;
+		--gap: 16px;
+	}
+	* { box-sizing: border-box; }
+	html, body { height: 100%; margin: 0; }
+	body {
+		display: grid; grid-template-columns: 248px 1fr; background: var(--night); color: var(--paper);
+		font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	}
+	button, a.key {
+		font: inherit; font-weight: 600; color: var(--paper); background: var(--raised); border: 0; border-radius: 999px;
+		padding: 0 16px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none;
+	}
+	button:hover, a.key:hover { background: var(--line); }
+	button:disabled { color: #7d776b; background: none; cursor: default; }
+	.ask { color: var(--ink); background: var(--moon); }
+	.ask:hover { background: #ffe27a; }
+	:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+	svg { display: block; }
+	.round { border-radius: 50%; overflow: hidden; flex: none; }
+
+	aside { padding: 20px 20px; display: flex; flex-direction: column; gap: var(--gap); overflow: auto; background: var(--raised); }
+	aside .key, aside button:not(.ask) { background: var(--line); }
+	aside .key:hover, aside button:not(.ask):hover { background: #423e37; }
+	h1 { font-size: 20px; line-height: 1.2; letter-spacing: -.01em; margin: 0; }
+	.big { width: 208px; height: 208px; }
+	.sizes { display: flex; align-items: center; gap: 14px; }
+	.one { background: #cfe0f5; color: #1f3a5f; }
+	p { margin: 0; color: var(--dim); font-size: 14px; }
+	.keys { display: flex; flex-wrap: wrap; gap: 8px; }
+	.keys > * { flex: 1 1 auto; }
+
+	main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+	nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; }
+	nav span { font-weight: 600; font-variant-numeric: tabular-nums; }
+	#grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 4px; padding: 0 12px 16px; align-content: start; }
+	#grid button { flex-direction: column; gap: 2px; padding: 6px 0 4px; min-height: 0; border-radius: 14px; background: none; color: var(--dim); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+	#grid button:hover { background: var(--raised); }
+	#grid button[aria-pressed="true"] { background: var(--raised); color: var(--moon); font-weight: 700; }
+
+	@media (max-width: 560px) {
+		body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+		aside { display: grid; grid-template-columns: 112px 1fr; gap: 10px 16px; padding: 16px; overflow: visible; }
+		.big { width: 112px; height: 112px; grid-row: 1 / span 3; }
+		aside p { display: none; }
+		.sizes { gap: 10px; }
+		.keys > * { min-height: 44px; padding: 0 12px; }
+	}
+	/* A short window, as when it's embedded in an article. */
+	@media (max-height: 480px) {
+		aside { gap: 12px; padding: 16px 20px; }
+		aside p { display: none; }
+		.big { width: 150px; height: 150px; align-self: center; }
+	}
+	@media (max-height: 480px) and (max-width: 560px) {
+		aside { gap: 8px 16px; padding: 12px 16px; }
+		.big { width: 112px; height: 112px; }
+		.sizes { display: none; }
+		.keys > * { min-width: 100%; }
+	}
+</style>
+</head>
+<body>
+	<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+	<aside>
+		<div class="big round" id="big"></div>
+		<h1 id="name" aria-live="polite"></h1>
+		<div class="sizes" id="sizes"></div>
+		<p id="facts"></p>
+		<div class="keys">
+			<button class="ask" id="another">Another moon</button>
+			<a class="key" id="save">Save SVG</a>
+		</div>
+	</aside>
+	<main>
+		<nav>
+			<button id="back">Back</button>
+			<span id="range"></span>
+			<button id="next">Next 100</button>
+		</nav>
+		<div id="grid"></div>
+	</main>
+	<noscript>The moons are drawn by a script, so this page needs JavaScript.</noscript>
+
+<script type="module">
+	import { CENTER, drawing, gaps, glowGradient, moon, shapes, svg } from './moon.js';
+
+	const PAGE = 100;
+	const LAST = 999_999;
+	const $ = (id) => document.getElementById(id);
+	// The part of the 108 × 108 drawing that a round launcher icon shows.
+	const icon = (m, size) => `<svg width="${size}" height="${size}" viewBox="18 18 72 72" aria-hidden="true">${drawing(m)}</svg>`;
+	const fromAddress = () => {
+		const n = Number(location.hash.slice(1));
+		return Number.isInteger(n) && n >= 1 && n <= LAST ? n : 1;
+	};
+	let first = 0;
+	let link = '';
+
+	$('defs').innerHTML = glowGradient();
+
+	function show(number) {
+		const m = moon(number);
+		const bites = m.craters.filter((c) => c.bite);
+		const calm = gaps(bites.map((c) => Math.atan2(c.y - CENTER, c.x - CENTER)))[0];
+		$('big').innerHTML = icon(m, '100%');
+		$('name').textContent = `Moon ${number}`;
+		$('sizes').innerHTML =
+			`<div class="round">${icon(m, 64)}</div><div class="round">${icon(m, 40)}</div>` +
+			`<div class="round one"><svg width="40" height="40" viewBox="18 18 72 72" aria-hidden="true"><path fill="currentColor" d="${shapes(m).one}"/></svg></div>`;
+		$('facts').textContent =
+			`${m.craters.length - bites.length} craters and ${bites.length} bites. The widest gap between bites is ${Math.round(calm * 360)}°. ` +
+			(m.throws === 1 ? 'The first throw was good.' : `It took ${m.throws} throws.`);
+		URL.revokeObjectURL(link);
+		link = URL.createObjectURL(new Blob([svg(m)], { type: 'image/svg+xml' }));
+		$('save').href = link;
+		$('save').download = `moon-${number}.svg`;
+
+		const start = number - ((number - 1) % PAGE);
+		if (start !== first) {
+			first = start;
+			$('grid').innerHTML = Array.from({ length: Math.min(PAGE, LAST - first + 1) }, (_, i) => first + i)
+				.map((i) => `<button data-moon="${i}" aria-label="Moon ${i}"><div class="round">${icon(moon(i), 60)}</div>${i}</button>`)
+				.join('');
+			$('grid').scrollTop = 0;
+			$('range').textContent = `${first} to ${Math.min(LAST, first + PAGE - 1)}`;
+			$('back').disabled = first === 1;
+			$('next').disabled = first + PAGE > LAST;
+		}
+		for (const b of $('grid').children) b.setAttribute('aria-pressed', String(b.dataset.moon === String(number)));
+		// Not scrollIntoView: inside an article it would move the article, too.
+		const [grid, chosen] = [$('grid'), $('grid').querySelector('[aria-pressed="true"]')];
+		const [g, c] = [grid.getBoundingClientRect(), chosen.getBoundingClientRect()];
+		if (c.top < g.top) grid.scrollTop += c.top - g.top - 8;
+		else if (c.bottom > g.bottom) grid.scrollTop += c.bottom - g.bottom + 8;
+	}
+
+	const go = (number) => {
+		history.replaceState(null, '', `#${number}`);
+		show(number);
+	};
+	$('grid').addEventListener('click', (e) => {
+		const b = e.target.closest('button');
+		if (b) go(Number(b.dataset.moon));
+	});
+	$('another').addEventListener('click', () => go(1 + Math.floor(Math.random() * LAST)));
+	$('back').addEventListener('click', () => go(Math.max(1, first - PAGE)));
+	$('next').addEventListener('click', () => go(first + PAGE));
+	addEventListener('hashchange', () => show(fromAddress()));
+	show(fromAddress());
+</script>
+</body>
+</html>

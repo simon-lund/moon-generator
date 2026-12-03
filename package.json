@@ -1,0 +1,14 @@
+{
+  "name": "moon-generator",
+  "version": "0.1.0",
+  "description": "A number in, a cheesy little moon out.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "explore": "node cli.js explore",
+    "build": "node cli.js build"
+  }
+}
